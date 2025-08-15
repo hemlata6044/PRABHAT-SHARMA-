@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gem Catcher</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap');
+
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #1a1a2e;
+            color: #ffffff;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+        }
+
+        #game-container {
+            position: relative;
+            width: 100%;
+            max-width: 600px;
+            height: 80%;
+            max-height: 800px;
+            background: linear-gradient(180deg, #2a2a47 0%, #1a1a2e 100%);
+            border: 2px solid #5a5a8e;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.4);
+            border-radius: 20px;
+            overflow: hidden;
+            touch-action: none; /* Prevent default browser gestures */
+        }
+
+        #score-board {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            font-size: 1.5em;
+            font-weight: bold;
+            color: #a0a0ff;
+            text-shadow: 0 0 5px #000000;
+            z-index: 10;
+        }
+
+        #life-board {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            font-size: 1.5em;
+            font-weight: bold;
+            color: #ff6363;
+            text-shadow: 0 0 5px #000000;
+            z-index: 10;
+        }
+
+        .gem {
+            position: absolute;
+            width: 30px;
+            height: 30px;
+            border-radius: 50%;
+            box-shadow: 0 0 10px #fff;
+            animation: pulse 1.5s infinite;
+        }
+
+        @keyframes pulse {
+            0% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.1); opacity: 0.8; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+
+        #basket {
+            position: absolute;
+            bottom: 0;
+            width: 100px;
+            height: 20px;
+            background: linear-gradient(90deg, #6c5ce7 0%, #a29bfe 100%);
+            border-radius: 10px 10px 0 0;
+            box-shadow: 0 -5px 15px rgba(108, 92, 231, 0.5);
+            cursor: none;
+        }
+
+        #message-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.7);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+            visibility: hidden;
+            opacity: 0;
+            transition: visibility 0s, opacity 0.3s linear;
+        }
+
+        #message-overlay.visible {
+            visibility: visible;
+            opacity: 1;
+        }
+
+        #message-overlay h2 {
+            font-size: 3em;
+            color: #ffbe76;
+            margin-bottom: 20px;
+        }
+
+        #message-overlay p {
+            font-size: 1.2em;
+            margin-bottom: 30px;
+        }
+
+        .game-button {
+            padding: 12px 24px;
+            font-size: 1.2em;
+            font-weight: bold;
+            border: none;
+            border-radius: 50px;
+            color: #ffffff;
+            background: linear-gradient(45deg, #e17055, #d63031);
+            cursor: pointer;
+            box-shadow: 0 5px 15px rgba(225, 112, 85, 0.4);
+            transition: all 0.3s ease;
+        }
+
+        .game-button:hover {
+            transform: translateY(-3px);
+            box-shadow: 0 8px 20px rgba(225, 112, 85, 0.6);
+        }
+    </style>
+</head>
+<body>
+    <div id="game-container">
+        <div id="score-board">Score: <span>0</span></div>
+        <div id="life-board">Lives: <span>3</span></div>
+        <div id="basket"></div>
+        <div id="message-overlay">
+            <h2 id="overlay-title">Game Over</h2>
+            <p id="overlay-text">Your final score is 0</p>
+            <button class="game-button" onclick="startGame()">Restart Game</button>
+        </div>
+    </div>
+
+    <script>
+        const gameContainer = document.getElementById('game-container');
+        const basket = document.getElementById('basket');
+        const scoreBoard = document.querySelector('#score-board span');
+        const lifeBoard = document.querySelector('#life-board span');
+        const messageOverlay = document.getElementById('message-overlay');
+        const overlayTitle = document.getElementById('overlay-title');
+        const overlayText = document.getElementById('overlay-text');
+
+        let score = 0;
+        let lives = 3;
+        let gems = [];
+        let gemSpeed = 1;
+        let gemSpawnInterval = 1000;
+        let lastSpawnTime = 0;
+        let isGameOver = false;
+        let animationFrameId;
+
+        // Start a new game
+        function startGame() {
+            score = 0;
+            lives = 3;
+            gemSpeed = 1;
+            gemSpawnInterval = 1000;
+            isGameOver = false;
+
+            scoreBoard.innerText = score;
+            lifeBoard.innerText = lives;
+
+            // Remove all existing gems
+            gems.forEach(gem => gem.element.remove());
+            gems = [];
+
+            messageOverlay.classList.remove('visible');
+            
+            // Set up initial basket position
+            const containerRect = gameContainer.getBoundingClientRect();
+            const basketRect = basket.getBoundingClientRect();
+            basket.style.left = `${(containerRect.width / 2) - (basketRect.width / 2)}px`;
+
+            // Start the game loop
+            animate();
+        }
+
+        // Handle basket movement with mouse
+        gameContainer.addEventListener('mousemove', (e) => {
+            if (isGameOver) return;
+            const containerRect = gameContainer.getBoundingClientRect();
+            const basketRect = basket.getBoundingClientRect();
+            let newX = e.clientX - containerRect.left - basketRect.width / 2;
+            
+            // Clamp the basket position to stay within the container
+            newX = Math.max(0, Math.min(newX, containerRect.width - basketRect.width));
+            basket.style.left = `${newX}px`;
+        });
+        
+        // Handle basket movement with touch
+        gameContainer.addEventListener('touchmove', (e) => {
+            if (isGameOver) return;
+            const containerRect = gameContainer.getBoundingClientRect();
+            const basketRect = basket.getBoundingClientRect();
+            let newX = e.touches[0].clientX - containerRect.left - basketRect.width / 2;
+            
+            // Clamp the basket position
+            newX = Math.max(0, Math.min(newX, containerRect.width - basketRect.width));
+            basket.style.left = `${newX}px`;
+        });
+
+        // Create a new gem
+        function createGem() {
+            const gem = document.createElement('div');
+            gem.className = 'gem';
+            const containerWidth = gameContainer.clientWidth;
+            const size = Math.random() * 20 + 20; // Random size between 20px and 40px
+            gem.style.width = `${size}px`;
+            gem.style.height = `${size}px`;
+
+            // Random color
+            const colors = ['#fbc531', '#00d2d3', '#48dbfb', '#ff7f50', '#c258d9', '#e84393', '#badc58'];
+            const randomColor = colors[Math.floor(Math.random() * colors.length)];
+            gem.style.backgroundColor = randomColor;
+            gem.style.boxShadow = `0 0 15px 5px ${randomColor}`;
+
+            // Random horizontal position
+            gem.style.left = `${Math.random() * (containerWidth - size)}px`;
+            gem.style.top = `-50px`;
+
+            gameContainer.appendChild(gem);
+
+            gems.push({
+                element: gem,
+                y: -50,
+                speed: gemSpeed * (Math.random() * 0.5 + 0.8) // slight speed variation
+            });
+        }
+
+        // Main game loop
+        function animate(time) {
+            if (isGameOver) {
+                // Display game over message
+                overlayTitle.innerText = "Game Over!";
+                overlayText.innerText = `Your final score is ${score}`;
+                messageOverlay.classList.add('visible');
+                return;
+            }
+
+            // Spawn new gems at intervals
+            if (time - lastSpawnTime > gemSpawnInterval) {
+                createGem();
+                lastSpawnTime = time;
+            }
+
+            // Update gem positions and check for collisions
+            gems.forEach((gem, index) => {
+                gem.y += gem.speed;
+                gem.element.style.top = `${gem.y}px`;
+
+                // Check if gem is caught
+                if (
+                    gem.y + gem.element.clientHeight >= basket.offsetTop &&
+                    gem.y <= basket.offsetTop + basket.clientHeight &&
+                    gem.element.offsetLeft + gem.element.clientWidth >= basket.offsetLeft &&
+                    gem.element.offsetLeft <= basket.offsetLeft + basket.clientWidth
+                ) {
+                    // Gem is caught
+                    gem.element.remove();
+                    gems.splice(index, 1);
+                    score++;
+                    scoreBoard.innerText = score;
+
+                    // Increase difficulty
+                    if (score % 10 === 0) {
+                        gemSpeed += 0.2;
+                        if (gemSpawnInterval > 300) {
+                            gemSpawnInterval -= 50;
+                        }
+                    }
+                }
+
+                // Check if gem is missed
+                if (gem.y > gameContainer.clientHeight) {
+                    gem.element.remove();
+                    gems.splice(index, 1);
+                    lives--;
+                    lifeBoard.innerText = lives;
+
+                    if (lives <= 0) {
+                        isGameOver = true;
+                    }
+                }
+            });
+
+            animationFrameId = requestAnimationFrame(animate);
+        }
+        
+        // Start the game when the window loads
+        window.onload = startGame;
+    </script>
+</body>
+  </html>
+                                                     
